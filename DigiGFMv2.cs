@@ -180,6 +180,7 @@ public class PetitionDataRitesLocationItem
         public string? middleName { get; set; }
         public string? lastName { get; set; }
         public StakeholderAdressItem? address { get; set; }
+        public StakeholderDetailsItem? details { get; set; }
     }
 
     public class StakeholderAdressItem
@@ -191,6 +192,23 @@ public class PetitionDataRitesLocationItem
     {
         public AddressDataItem data { get; set; } = new();
         public string source { get; set; } = "";
+    }
+
+    public class StakeholderDetailsItem
+    {
+        public List<PhoneSourceItem>? phones { get; set; } = new();
+    }
+
+    public class PhoneSourceItem
+    {
+        public PhoneDataItem data { get; set; } = new();
+        public string source { get; set; } = "";
+    }
+
+    public class PhoneDataItem
+    {
+        public string phone { get; set; } = "";
+        public string email { get; set; } = "";
     }
 
     public class AddressDataItem
