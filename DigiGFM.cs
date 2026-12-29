@@ -145,7 +145,13 @@ namespace KipWeb5API
         public string? crematoriumId { get; set; } = "";
         public HandlingOfAhes ashHandling { get; set; } = HandlingOfAhes.decideLater;
         public string? urnBurialLocationId { get; set; } = "";
-        public bool? hasAshSpreadingPermit { get; set; } = false;
+        public bool? hasAshSpreadingPermit { get; set; }
+
+        // DGM V2 kaller feltet hasAshScatteringPermit. Det leses inn i hasAshSpreadingPermit,
+        // som er navnet V1 og KipWeb5API bruker. Uten get blir det ikke skrevet ut igjen.
+        [Newtonsoft.Json.JsonProperty("hasAshScatteringPermit")]
+        private bool? TillatelseFraV2 { set => hasAshSpreadingPermit = value; }
+
         public string? urnProvider { get; set; }
     }
 

@@ -1,6 +1,7 @@
 ﻿using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Identity.Client;
+using Newtonsoft.Json.Linq;
 using System.Runtime.Intrinsics.X86;
 
 namespace KipWeb5API
@@ -77,6 +78,41 @@ namespace KipWeb5API
         public PetitionDataitem data { get; set; } = new();
 
         public FuneralItem funeral { get; set; } = new();
+
+        /// <summary>
+        /// JSON slik DGM V2 krever den. Kremasjonsdataene har egne navn og koder i V2, og
+        /// urnBurialLocationId og hasAshScatteringPermit må være null når de ikke gjelder.
+        /// </summary>
+        public string TilDgmV2Json()
+        {
+            JObject json = JObject.FromObject(this);
+
+            CremationData? kremasjon = data?.responsibilityStatement?.cremation;
+            if (kremasjon != null)
+            {
+                string aske = kremasjon.ashHandling switch
+                {
+                    HandlingOfAhes.urnBurial => "UrnBurial",
+                    HandlingOfAhes.shipAbroad => "ShipAbroad",
+                    HandlingOfAhes.spreadAshes or HandlingOfAhes.ashScattering => "AshScattering",
+                    HandlingOfAhes.decideLater => "DecideLater",
+                    _ => throw new InvalidOperationException("Ukjent askehåndtering: " + kremasjon.ashHandling)
+                };
+
+                json["data"]!["responsibilityStatement"]!["cremation"] = JObject.FromObject(new
+                {
+                    crematoriumId = TomTilNull(kremasjon.crematoriumId),
+                    ashHandling = aske,
+                    urnBurialLocationId = aske == "UrnBurial" ? TomTilNull(kremasjon.urnBurialLocationId) : null,
+                    hasAshScatteringPermit = aske == "AshScattering" ? kremasjon.hasAshSpreadingPermit ?? false : (bool?)null,
+                    urnProvider = TomTilNull(kremasjon.urnProvider)
+                });
+            }
+
+            return json.ToString(Newtonsoft.Json.Formatting.None);
+        }
+
+        private static string? TomTilNull(string? verdi) => string.IsNullOrWhiteSpace(verdi) ? null : verdi;
     }
 
     public class PetitionDataitem

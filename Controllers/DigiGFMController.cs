@@ -1007,7 +1007,7 @@ namespace KipWeb5API.Controllers
         public async Task<string> postPetitionsItem([FromBody] PetitionPostItem itmP, [FromQuery] string submissionId)
         {
 
-            string json = JsonConvert.SerializeObject(itmP);
+            string json = itmP.TilDgmV2Json();
 
             string token = GetToken("maskinporten", "dgm:graveyardauthority");
             var environment = Configuration["MySettings:Environment"];
