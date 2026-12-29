@@ -1004,14 +1004,20 @@ namespace KipWeb5API.Controllers
         [Tags("DGM / V2")]
         [Route("postPetitionsItem")]
         [HttpPost]
-        public async Task<string> postPetitionsItem([FromBody] PetitionPostItem itmP, [FromQuery] string submissionId)
+        public async Task<ActionResult<string>> postPetitionsItem([FromBody] PetitionPostItem itmP, [FromQuery] string submissionId, [FromQuery] string? locationId)
         {
+            // Kommunen er avsender (dgm-actor-id). Uten den må vi ikke sende, for da blir avsenderen feil.
+            if (locationId == null || locationId.Length != 4 || !locationId.All(char.IsAsciiDigit))
+            {
+                _logger.LogError("Oppdatering av {SubmissionId} er ikke sendt til DGM: mangler gyldig kommunenummer ({LocationId})", submissionId, locationId);
+                return BadRequest("Mangler gyldig kommunenummer (locationId)");
+            }
 
             string json = itmP.TilDgmV2Json();
 
             string token = GetToken("maskinporten", "dgm:graveyardauthority");
             var environment = Configuration["MySettings:Environment"];
-            string result = await ExecuteJson("v2", "POST", "petitions", "", token, "", "0301", "", json);
+            string result = await ExecuteJson("v2", "POST", "petitions", "", token, "", locationId, "", json);
 
             return result;
         }
