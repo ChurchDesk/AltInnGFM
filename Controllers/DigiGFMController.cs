@@ -1022,6 +1022,24 @@ namespace KipWeb5API.Controllers
             return result;
         }
 
+        /// <summary>Legger til en etterlatt på dødsfallet. DGM svarer med stakeholderId (guid) når det er godtatt.</summary>
+        [Tags("DGM / V2")]
+        [Route("postStakeholdersItem")]
+        [HttpPost]
+        public async Task<ActionResult<string>> postStakeholdersItem([FromBody] CreateStakeholdersRequest itmS, [FromQuery] string? locationId)
+        {
+            if (locationId == null || locationId.Length != 4 || !locationId.All(char.IsAsciiDigit))
+            {
+                _logger.LogError("Etterlatt er ikke sendt til DGM: mangler gyldig kommunenummer ({LocationId})", locationId);
+                return BadRequest("Mangler gyldig kommunenummer (locationId)");
+            }
+
+            string token = GetToken("maskinporten", "dgm:graveyardauthority");
+            string result = await ExecuteJson("v2", "POST", "stakeholders", "", token, "", locationId, "", JsonConvert.SerializeObject(itmS));
+
+            return result;
+        }
+
         [Tags("DGM / V2")]
         [Route("getFuneralV2Item")]
         [HttpGet]
