@@ -493,7 +493,7 @@ namespace KipWeb5API.Controllers
 
         [Route("NewFuneral")]
         [HttpPost]
-        public async Task<IActionResult> NewFuneral([FromBody] NewFuneralItem? item, CancellationToken requestAborted)
+        public async Task<IActionResult> NewFuneral([FromBody] NewFuneralItem? item, [FromServices] DgmMottakslager lager, CancellationToken requestAborted)
         {
             if (item == null)
                 return BadRequest();
@@ -502,19 +502,10 @@ namespace KipWeb5API.Controllers
                 ? Guid.NewGuid().ToString()
                 : item.id;
 
-            var mottak = new LoggItem
-            {
-                logonInfo = new AccountLogOnInfoItem
-                {
-                    Server = "officedb.kirkedata.no",
-                    Database = "G6"
-                },
-                Beskrivelse = JsonConvert.SerializeObject(item),
-                Program = "NewFuneral",
-                Av = "KipWeb5API",
-                TypeLogg = 99,
-                LinkGuid = id
-            };
+            string json = JsonConvert.SerializeObject(item);
+
+            // Lagres på disk først, så meldingen ikke går tapt om køen er nede.
+            string? fil = lager.Lagre(id, json);
 
             using var timeout =
                 CancellationTokenSource.CreateLinkedTokenSource(requestAborted);
@@ -522,8 +513,8 @@ namespace KipWeb5API.Controllers
 
             try
             {
-                string json = JsonConvert.SerializeObject(item);
                 var lagret = await _dgmKoe.LagreMottakAsync(id, json, timeout.Token);
+                lager.Slett(fil);
 
                 _logger.LogInformation(
                     "DGM {Id} er lagret i kø med logg-GUID {LoggGuid}",
@@ -533,13 +524,13 @@ namespace KipWeb5API.Controllers
             }
             catch (OperationCanceledException) when (!requestAborted.IsCancellationRequested)
             {
-                _logger.LogWarning("Tidsavbrudd ved lagring av NewFuneral {Id}", id);
-                return StatusCode(503);
+                _logger.LogWarning("Tidsavbrudd ved lagring av NewFuneral {Id}. Ligger på disk: {Fil}", id, fil);
+                return fil != null ? Ok() : StatusCode(503);
             }
             catch (Exception ex) when (!requestAborted.IsCancellationRequested)
             {
-                _logger.LogError(ex, "Kunne ikke bekrefte lagring av NewFuneral {Id}", id);
-                return StatusCode(503);
+                _logger.LogError(ex, "Kunne ikke bekrefte lagring av NewFuneral {Id}. Ligger på disk: {Fil}", id, fil);
+                return fil != null ? Ok() : StatusCode(503);
             }
         }
 
