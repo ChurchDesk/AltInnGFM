@@ -17,6 +17,11 @@ builder.Logging.AddFilter<
     Microsoft.Extensions.Logging.EventLog.EventLogLoggerProvider>(
     level => level >= LogLevel.Information);
 
+// Køen spørres hvert 5. sekund. Uten dette fyller vellykkede kall loggen og skyver ut feilene.
+builder.Logging.AddFilter<
+    Microsoft.Extensions.Logging.EventLog.EventLogLoggerProvider>(
+    "System.Net.Http.HttpClient", LogLevel.Warning);
+
 builder.Services.AddHttpClient<DgmKoeKlient>(client =>
 {
     string url = builder.Configuration["MySettings:WebApiServiceUrl"]
@@ -27,6 +32,7 @@ builder.Services.AddScoped<IDgmRegistrering, DgmRegistrering>();
 builder.Services.AddScoped<IDgmEpost, DgmRegistrering>();
 builder.Services.AddScoped<DgmBehandling>();
 builder.Services.AddScoped<DgmFeilvarsel>();
+builder.Services.AddSingleton<DgmMottakslager>();
 builder.Services.AddHostedService<DgmBackgroundService>();
 
 var app = builder.Build();

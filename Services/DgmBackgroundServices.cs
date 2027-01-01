@@ -24,6 +24,7 @@ public sealed class DgmBackgroundService : BackgroundService
             if (DateTime.UtcNow >= nesteVarsling)
             {
                 nesteVarsling = DateTime.UtcNow.AddMinutes(1);
+                await SendVentendeAsync(stoppingToken);
                 await VarsleAsync(stoppingToken);
             }
 
@@ -55,6 +56,25 @@ public sealed class DgmBackgroundService : BackgroundService
             {
                 break;
             }
+        }
+    }
+
+    private async Task SendVentendeAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            await using var scope = _scopeFactory.CreateAsyncScope();
+            var tjenester = scope.ServiceProvider;
+            await tjenester.GetRequiredService<DgmMottakslager>().SendVentendeAsync(
+                tjenester.GetRequiredService<DgmKoeKlient>(), tjenester.GetRequiredService<IDgmEpost>(), stoppingToken);
+        }
+        catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+        {
+            _logger.LogError(ex, "Feil ved innlegging av DGM-meldinger fra disk");
+        }
+        catch (OperationCanceledException)
+        {
+            // Tjenesten stoppes.
         }
     }
 
