@@ -38,10 +38,17 @@ namespace KipWeb5API.Controllers
     {
         private readonly IConfiguration Configuration;
         private readonly ILogger<DigiGFMController> _logger;
+        private readonly IHttpClientFactory _httpClientFactory;
+        private readonly DgmKoeKlient _dgmKoe;
 
         KipWebServiceSoapClient kw = new KipWebServiceSoapClient(new KipWebServiceSoapClient.EndpointConfiguration());
 
-        public DigiGFMController(IConfiguration configuration, ILogger<DigiGFMController> logger)
+        /// <summary>
+        /// Købehandlingen setter denne for å få feil fra DGM og Maskinporten som exception i stedet for som tekst.
+        /// </summary>
+        internal bool KastVedFeil { get; init; }
+
+        public DigiGFMController(IConfiguration configuration, ILogger<DigiGFMController> logger, IHttpClientFactory httpClientFactory, DgmKoeKlient dgmKoe)
         {
             Configuration = configuration;
             _logger = logger;
@@ -49,12 +56,45 @@ namespace KipWeb5API.Controllers
             string url = configuration["MySettings:WebserviceKipUrl"] ?? throw new InvalidOperationException("WebserviceKipUrl mangler i appsettings.json");
             kw.Endpoint.Address = new System.ServiceModel.EndpointAddress(url);
 
-            _logger.LogWarning("DigiGFMController er opprettet");
+            _logger.LogInformation("DigiGFMController er opprettet");
+            _httpClientFactory = httpClientFactory;
+            _dgmKoe = dgmKoe;
         }
 
-        [Route("NewFuneral")]
+        //[HttpGet("~/")]
+        //public IActionResult LogRootRequest()
+        //{
+        //    return NotFound();
+        //}
+
+        //[Route("CreateFuneral")]
+        //[HttpPost]
+        //public async Task<Guid> CreateFuneral([FromBody] string deceasedSsn, string locationId)
+        //{
+        //    if (string.IsNullOrWhiteSpace(deceasedSsn))
+        //    {
+        //        throw new ArgumentException(
+        //            "Fødselsnummer må oppgis.", nameof(deceasedSsn));
+        //    }
+
+        //    string json = JsonConvert.SerializeObject(new { deceasedSsn });
+        //    string token = GetToken("maskinporten", "dgm:graveyardauthority");
+
+        //    string response = await ExecuteJson("v2", "POST", "funerals", "", token, "", locationId, "", json);
+
+        //    if (Guid.TryParse(response?.Trim().Trim('"'), out Guid funeralId))
+        //    {
+        //        return funeralId;
+        //    }
+
+        //    throw new InvalidOperationException(
+        //        "Opprettelsen returnerte ikke en gyldig gravferds-ID.");
+
+        //}
+
+        [Route("NewFuneralOld")]
         [HttpPost]
-        public async Task<int> NewFuneral([FromBody] NewFuneralItem item)
+        public async Task<int> NewFuneralOld([FromBody] NewFuneralItem item)
         {
             string locId = "";
             string res = "";
@@ -62,9 +102,15 @@ namespace KipWeb5API.Controllers
             string versjon = "v1";
             int resultat = 200;
 
-            bool sendOnSuccess = Configuration.GetValue<bool>("DgmNotifications:Enabled") && Configuration.GetValue<bool>("DgmNotifications:SendOnSuccess");
 
             _logger.LogInformation("NewFuneral registreres");
+            
+            string json = JsonConvert.SerializeObject(item);
+
+            _logger.LogInformation(json);
+
+            bool sendOnSuccess = Configuration.GetValue<bool>("DgmNotifications:Enabled") && Configuration.GetValue<bool>("DgmNotifications:SendOnSuccess");
+            var environment = Configuration["MySettings:Environment"];
 
             string id = Guid.NewGuid().ToString();
             if (item != null && item.id != null) {
@@ -86,12 +132,7 @@ namespace KipWeb5API.Controllers
 
             logonInfo.Server = "officedb.kirkedata.no";
             logonInfo.Database = "G6";
-
-            var environment = Configuration["MySettings:Environment"];
-
-            string json = JsonConvert.SerializeObject(item);
-
-            _logger.LogInformation(json);
+         
 
             #region Set logg
 
@@ -149,6 +190,8 @@ namespace KipWeb5API.Controllers
 
                             if (res == "true") {
                                 locId = lId;
+
+                                _logger.LogInformation("NewFuneral registreres hos " + logonInfo.Fellesraad);
 
                                 loggStatusItem.Status = 1;
                                 loggJson = JsonConvert.SerializeObject(loggStatusItem);
@@ -214,7 +257,10 @@ namespace KipWeb5API.Controllers
 
                                             StakeholderAdressItem? itmSA = await getStakeholdersV2Item(item.data.stakeholderId, locId, "");
 
+                                            StakeholderDetailsItem? itmSC = await getStakeholdersContactDetailV2Item(item.data.stakeholderId, locId, "");
+
                                             itmP.funeral.funeralResponsible.address = itmSA;
+                                            itmP.funeral.funeralResponsible.details = itmSC;
 
                                             if (environment != "prod")
                                             {
@@ -246,7 +292,7 @@ namespace KipWeb5API.Controllers
 
                                             string resBest = await ExecuteJsonG6("POST", "Bestilling", "SetAltInnBestillingV2", json, "");
 
-
+                                            _logger.LogInformation("Bestilling: " + resBest);
 
                                             if (Guid.TryParse(resBest, out Guid bestillingGuid))
                                             {
@@ -318,6 +364,8 @@ namespace KipWeb5API.Controllers
                         if (res != "")
                         {
                             locId = res.Trim();
+
+                            _logger.LogInformation("NewFuneral registreres for krematorium: " + itmS.orgNrKrematorium);
 
                             bool alleredeLagret = behandletFellesraad.Contains(locId);
 
@@ -396,6 +444,8 @@ namespace KipWeb5API.Controllers
 
                                         string resBest = await ExecuteJsonG6("POST", "Bestilling", "SetAltInnBestillingV2", json, "");
 
+                                        _logger.LogInformation("Bestilling: " + resBest);
+
                                         if (Guid.TryParse(resBest, out Guid bestillingGuid))
                                         {
                                             await postPetitionsConfirm(item.data.submissionId, "", item.data.crematoriumId, id);
@@ -439,6 +489,58 @@ namespace KipWeb5API.Controllers
             _logger.LogInformation("Newfuneral fullført med resultat: " + resultat.ToString());
 
             return resultat;
+        }
+
+        [Route("NewFuneral")]
+        [HttpPost]
+        public async Task<IActionResult> NewFuneral([FromBody] NewFuneralItem? item, CancellationToken requestAborted)
+        {
+            if (item == null)
+                return BadRequest();
+
+            string id = string.IsNullOrWhiteSpace(item.id)
+                ? Guid.NewGuid().ToString()
+                : item.id;
+
+            var mottak = new LoggItem
+            {
+                logonInfo = new AccountLogOnInfoItem
+                {
+                    Server = "officedb.kirkedata.no",
+                    Database = "G6"
+                },
+                Beskrivelse = JsonConvert.SerializeObject(item),
+                Program = "NewFuneral",
+                Av = "KipWeb5API",
+                TypeLogg = 99,
+                LinkGuid = id
+            };
+
+            using var timeout =
+                CancellationTokenSource.CreateLinkedTokenSource(requestAborted);
+            timeout.CancelAfter(TimeSpan.FromSeconds(7));
+
+            try
+            {
+                string json = JsonConvert.SerializeObject(item);
+                var lagret = await _dgmKoe.LagreMottakAsync(id, json, timeout.Token);
+
+                _logger.LogInformation(
+                    "DGM {Id} er lagret i kø med logg-GUID {LoggGuid}",
+                    id, lagret.LoggGuid);
+
+                return Ok();
+            }
+            catch (OperationCanceledException) when (!requestAborted.IsCancellationRequested)
+            {
+                _logger.LogWarning("Tidsavbrudd ved lagring av NewFuneral {Id}", id);
+                return StatusCode(503);
+            }
+            catch (Exception ex) when (!requestAborted.IsCancellationRequested)
+            {
+                _logger.LogError(ex, "Kunne ikke bekrefte lagring av NewFuneral {Id}", id);
+                return StatusCode(503);
+            }
         }
 
 
@@ -618,10 +720,10 @@ namespace KipWeb5API.Controllers
             return item;
         }
 
-        [Tags("DGM / V1")]
-        [Route("getFuneralHomeItem")]
+        [Tags("DGM / V2")]
+        [Route("getFuneralHomeItems")]
         [HttpGet]
-        public async Task<List<FuneralHomesItem>> getFuneralHomeItem(string locationId, string syncronizId)
+        public async Task<List<FuneralHomesItem>> getFuneralHomeItems(string locationId, string? syncronizId)
         {
             string token = GetToken("maskinporten", "dgm:graveyardauthority");
             var environment = Configuration["MySettings:Environment"];
@@ -644,6 +746,34 @@ namespace KipWeb5API.Controllers
 
 
             return items;
+        }
+
+        [Tags("DGM / V2")]
+        [Route("getFuneralHomeItem")]
+        [HttpGet]
+        public async Task<FuneralHomesItem> getFuneralHomeItem(string locationId, string? syncronizId, string homeId)
+        {
+            string token = GetToken("maskinporten", "dgm:graveyardauthority");
+            var environment = Configuration["MySettings:Environment"];
+
+            string result = await ExecuteJson("v2", "GET", "funeral-homes/" + homeId, "", token, "", locationId, syncronizId, "");
+            FuneralHomesItem item = new();
+
+            if (result != null)
+            {
+                try
+                {
+                    item = JsonConvert.DeserializeObject<FuneralHomesItem>(result);
+                }
+                catch (Exception ex)
+                {
+
+                }
+            }
+
+
+
+            return item;
         }
 
         [Tags("DGM / V1")]
@@ -843,6 +973,11 @@ namespace KipWeb5API.Controllers
                 itmP.submissionId = itmPP.submissionId;
                 itmP.funeralId = itmPP.funeralId;
 
+
+                StakeholderAdressItem? itmSA = await getStakeholdersV2Item(itmP.stakeholderId, itmPP.locationId, "");
+
+                itmP.funeral.funeralResponsible.address = itmSA;
+
                 if (environment != "prod")
                 {
 
@@ -1040,7 +1175,7 @@ namespace KipWeb5API.Controllers
                     loggItem.Beskrivelse = result;
                     loggItem.Program = "NewFuneralV2";
                     loggItem.Av = "KipWeb5API";
-
+                    loggItem.LinkGuid = id;
                     loggItem.TypeLogg = 125;
 
                     string loggJson = JsonConvert.SerializeObject(loggItem);
@@ -1054,7 +1189,8 @@ namespace KipWeb5API.Controllers
                 }
                 catch (Exception ex)
                 {
-
+                    if (KastVedFeil)
+                        throw;
                 }
             }
 
@@ -1084,7 +1220,8 @@ namespace KipWeb5API.Controllers
                 }
                 catch (Exception ex)
                 {
-
+                    if (KastVedFeil)
+                        throw;
                 }
             }
 
@@ -1094,9 +1231,41 @@ namespace KipWeb5API.Controllers
         }
 
 
+
+        [Tags("DGM / V2")]
+        [Route("getStakeholdersContactDetailV2Item")]
+        [HttpGet]
+        public async Task<StakeholderDetailsItem> getStakeholdersContactDetailV2Item(string stakeholdersId, string locationId, string syncronizId)
+        {
+            string token = GetToken("maskinporten", "dgm:graveyardauthority");
+            var environment = Configuration["MySettings:Environment"];
+
+            string result = await ExecuteJson("v2", "GET", "stakeholders", stakeholdersId, token, "contact-details", locationId, syncronizId, "");
+
+            StakeholderDetailsItem item = new();
+            List<PhoneSourceItem>? items = new();
+
+            if (result != null && result != "[]")
+            {
+                try
+                {
+                    items = JsonConvert.DeserializeObject<List<PhoneSourceItem>>(result);
+                }
+                catch (Exception ex)
+                {
+
+                }
+            }
+
+            item.phones = items;
+
+            return item;
+        }
+
+
         #endregion
 
-        public async Task<string> ExecuteJson(string versjon, string type, string service, string function, string token, string parameters, string locationId, string syncronizeId, string json)
+        public async Task<string> ExecuteJson(string versjon, string type, string service, string function, string token, string parameters, string locationId, string? syncronizeId, string json)
         {
             WebHeaderCollection wHeader = new WebHeaderCollection();
             string myText = "";
@@ -1121,8 +1290,10 @@ namespace KipWeb5API.Controllers
                         {
                             sUrl += versjon + "/" + service + parameters;
                         }
-                    else
+                    else if (function != null && function != "")
                         sUrl += versjon + "/" + service + "/" + function;
+                    else
+                        sUrl += versjon + "/" + service;
 
                     var client = new HttpClient();
                     client.BaseAddress = new Uri(sUrl);
@@ -1139,7 +1310,7 @@ namespace KipWeb5API.Controllers
                             client.DefaultRequestHeaders.TryAddWithoutValidation("dgm-actor-id", syncronizeId);
                         }
                         var resultGet = client.GetAsync(sUrl).Result;
-                        return await resultGet.Content.ReadAsStringAsync();
+                        return await LesSvar(resultGet, type, service);
                     }
                     else if (type == "POST")
                     {
@@ -1154,16 +1325,29 @@ namespace KipWeb5API.Controllers
 
                         var content = new StringContent(json.ToString(), Encoding.UTF8, "application/json");
                         var result = client.PostAsync(sUrl, content).Result;
-                        return await result.Content.ReadAsStringAsync();
+                        return await LesSvar(result, type, service);
                     }
                 }
                 catch (Exception ex)
                 {
+                    if (KastVedFeil)
+                        throw ex as DgmStegException ?? new DgmStegException($"DGM {type} {service}", ex.GetBaseException().Message, ex);
+
                     myText = ex.Message;
                 }
             }
 
             return myText;
+        }
+
+        private async Task<string> LesSvar(HttpResponseMessage response, string type, string service)
+        {
+            var svar = await response.Content.ReadAsStringAsync();
+
+            if (KastVedFeil && !response.IsSuccessStatusCode)
+                throw DgmStegException.FraHttp($"DGM {type} {service}", (int)response.StatusCode, svar);
+
+            return svar;
         }
 
 
@@ -1212,46 +1396,36 @@ namespace KipWeb5API.Controllers
         }
 
 
-        public async Task<string> ExecuteJsonG6(string type, string service, string function, string json, string parameters)
+        public async Task<string> ExecuteJsonG6(string type, string service, string function, string json, string? parameters, CancellationToken cancellationToken = default, bool requireSuccessStatusCode = false)
         {
-            WebHeaderCollection wHeader = new WebHeaderCollection();
-            string myText = "";
-            string paramter = json.ToString();
-            wHeader.Clear();
+            var baseUrl = Configuration["MySettings:WebApiServiceUrl"];
 
-            var sUrl = Configuration["MySettings:WebApiServiceUrl"];
-
-            if (sUrl != null && sUrl.Length > 0)
+            if (string.IsNullOrWhiteSpace(baseUrl))
             {
-                try
-                {
-                    if (parameters != null && parameters.Length > 0)
-                        sUrl += service + "/" + function + "?" + parameters;
-                    else
-                        sUrl += service + "/" + function;
-
-                    var client = new HttpClient();
-                    client.BaseAddress = new Uri(sUrl);
-
-                    if (type == "GET")
-                    {
-                        var resultGet = client.GetAsync(sUrl).Result;
-                        return await resultGet.Content.ReadAsStringAsync();
-                    }
-                    else if (type == "POST")
-                    {
-                        var content = new StringContent(json.ToString(), Encoding.UTF8, "application/json");
-                        var result = client.PostAsync(sUrl, content).Result;
-                        return await result.Content.ReadAsStringAsync();
-                    }
-                }
-                catch (Exception ex)
-                {
-                    myText = ex.Message;
-                }
+                throw new InvalidOperationException(
+                    "MySettings:WebApiServiceUrl er ikke konfigurert.");
             }
 
-            return myText;
+            var url = $"{baseUrl.TrimEnd('/')}/{service}/{function}";
+
+            if (!string.IsNullOrEmpty(parameters))
+                url += "?" + parameters;
+
+            using var request = new HttpRequestMessage(new HttpMethod(type), url);
+
+            if (request.Method == HttpMethod.Post)
+            {
+                request.Content = new StringContent(
+                    json, Encoding.UTF8, "application/json");
+            }
+
+            using var client = _httpClientFactory.CreateClient();
+            using var response = await client.SendAsync(request, cancellationToken);
+
+            if (requireSuccessStatusCode)
+                response.EnsureSuccessStatusCode();
+
+            return await response.Content.ReadAsStringAsync(cancellationToken);
         }
 
         public string GetToken(string tokenType, string scope)
@@ -1331,6 +1505,9 @@ namespace KipWeb5API.Controllers
 
             var response = httpClient.Send(httpRequest);
             var responseContent = response.Content.ReadAsStringAsync().Result; // TODO: Fix this
+
+            if (KastVedFeil && !response.IsSuccessStatusCode)
+                throw DgmStegException.FraHttp("Maskinporten/token", (int)response.StatusCode, responseContent);
 
             // Parse "access_token" property from json string response
             var accessToken = JObject.Parse(responseContent)["access_token"]?.ToString();

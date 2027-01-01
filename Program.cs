@@ -7,18 +7,27 @@ builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
-if (OperatingSystem.IsWindows())
+builder.Logging.AddEventLog(settings =>
 {
-    builder.Logging.AddEventLog(settings =>
-    {
-        settings.LogName = "Kirkedata Office";
-        settings.SourceName = "DGM";
-    });
+    settings.LogName = "Kirkedata Office";
+    settings.SourceName = "DGM";
+});
 
-    builder.Logging.AddFilter<
-        Microsoft.Extensions.Logging.EventLog.EventLogLoggerProvider>(
-        level => level >= LogLevel.Information);
-}
+builder.Logging.AddFilter<
+    Microsoft.Extensions.Logging.EventLog.EventLogLoggerProvider>(
+    level => level >= LogLevel.Information);
+
+builder.Services.AddHttpClient<DgmKoeKlient>(client =>
+{
+    string url = builder.Configuration["MySettings:WebApiServiceUrl"]
+        ?? throw new InvalidOperationException("G6 URL mangler.");
+    client.BaseAddress = new Uri(url.TrimEnd('/') + "/");
+});
+builder.Services.AddScoped<IDgmRegistrering, DgmRegistrering>();
+builder.Services.AddScoped<IDgmEpost, DgmRegistrering>();
+builder.Services.AddScoped<DgmBehandling>();
+builder.Services.AddScoped<DgmFeilvarsel>();
+builder.Services.AddHostedService<DgmBackgroundService>();
 
 var app = builder.Build();
 
