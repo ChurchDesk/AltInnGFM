@@ -47,7 +47,8 @@ namespace KipWeb5API
     {
         public string deceasedSsn { get; set; } = "";
         public string ssn { get; set; } = "";
-        public PersonRelation relationToDeceasedPerson { get; set; }
+        /// <summary>Other, SpouseOrPartner, Child, Cohabitant eller Parent</summary>
+        public string relationToDeceasedPerson { get; set; } = "Other";
     }
 
     public class PetitionParameterItem
@@ -190,6 +191,13 @@ public class PetitionDataRitesLocationItem
         public string id { get; set; } = "";
         public Deceased deceased { get; set; } = new();
         public Funeralresponsible funeralResponsible { get; set; } = new();
+        public List<FuneralStakeholderItem>? stakeholders { get; set; }
+    }
+    /// <summary>Etterlatt som er registrert på dødsfallet i DGM. id er stakeholderId.</summary>
+    public class FuneralStakeholderItem
+    {
+        public string id { get; set; } = "";
+        public string? ssn { get; set; }
     }
 
     public class Deceased
