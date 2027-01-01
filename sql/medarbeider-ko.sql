@@ -209,7 +209,7 @@ BEGIN
     SET NOCOUNT ON;
 
     UPDATE dbo.MEDARBEIDER_KO
-       SET JobbStatus = 0, Forsok = 0, NesteForsokUtc = NULL, Reservasjon = NULL, ReservertTilUtc = NULL
+       SET JobbStatus = 0, Forsok = 0, NesteForsokUtc = SYSUTCDATETIME(), Reservasjon = NULL, ReservertTilUtc = NULL
      WHERE Id = @Id
        AND (JobbStatus = 3 OR (JobbStatus = 1 AND ReservertTilUtc <= SYSUTCDATETIME()));
 
